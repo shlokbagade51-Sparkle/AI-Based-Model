@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Impact Simulator — AI Policy Forecast Lab</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Inter:wght@300;400;500;600;700&family=Fraunces:opsz,ital,wght@9..144,0,400;9..144,0,600;9..144,1,500;9..144,1,600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  </head>
+  <body>
+    <div class="bg-grid" aria-hidden="true"></div>
+    <div class="bg-glow bg-glow--top" aria-hidden="true"></div>
+    <div class="bg-glow bg-glow--bottom" aria-hidden="true"></div>
+
+    <div class="app">
+      <!-- =========== SIDEBAR =========== -->
+      <aside class="sidebar">
+        <div class="sidebar__inner">
+
+          <!-- Brand -->
+          <div class="brand">
+            <span class="brand__mark">IS</span>
+            <div>
+              <div class="brand__title">
+                <span class="brand__impact">Impact</span>
+                <span class="brand__simulator"> Simulator</span>
+              </div>
+              <div class="brand__sub">AI Policy Forecast Lab</div>
+            </div>
+          </div>
+
+          <!-- Country Selector -->
+          <section class="control-block">
+            <span class="control-block__title">Country</span>
+            <div class="country-select-wrap">
+              <select id="country-select" class="country-select">
+                {% for key, c in countries.items() %}
+                <option value="{{ key }}">{{ c.flag }} {{ c.name }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <button class="load-defaults-btn" id="load-defaults-btn" type="button">
+              Load country policy defaults
+            </button>
+          </section>
+
+          <!-- Horizon -->
+          <section class="control-block">
+            <div class="control-block__head">
+              <span class="control-block__title">Forecast Horizon</span>
+              <span class="control-block__value">
+                <input type="number" id="horizon" min="{{ min_horizon }}" max="{{ max_horizon }}" value="{{ default_horizon }}" />
+                <span class="control-block__unit">yrs</span>
+              </span>
+            </div>
+            <input type="range" min="{{ min_horizon }}" max="{{ max_horizon }}" value="{{ default_horizon }}" id="horizon-range" class="slider slider--mono" />
+            <div class="control-block__scale">
+              <span>1y</span><span>10y</span><span>25y</span><span>50y</span>
+            </div>
+          </section>
+
+          <!-- Budget Mode -->
+          <section class="control-block">
+            <div class="budget-toggle-row">
+              <span class="control-block__title">Budget Constraint</span>
+              <label class="toggle">
+                <input type="checkbox" id="budget-toggle" />
+                <span class="toggle__track"></span>
+              </label>
+            </div>
+            <div class="budget-bar" id="budget-bar" style="display:none">
+              <div class="budget-bar__labels">
+                <span id="budget-used">0</span>
+                <span id="budget-max">/ 700 pts</span>
+              </div>
+              <div class="budget-bar__track">
+                <div class="budget-bar__fill" id="budget-fill"></div>
+              </div>
+              <p class="budget-bar__hint" id="budget-hint"></p>
+            </div>
+          </section>
+
+          <!-- Chart View -->
+          <section class="control-block">
+            <span class="control-block__title">Chart View</span>
+            <div class="seg" role="tablist">
+              <button class="seg__btn is-active" data-view="line" type="button">Line</button>
+              <button class="seg__btn" data-view="bar" type="button">Bar</button>
+              <button class="seg__btn" data-view="pie" type="button">Pie</button>
+            </div>
+          </section>
+
+          <!-- ⚡ Shock Events -->
+          <section class="control-block">
+            <div class="shock-toggle-row">
+              <span class="control-block__title shock-label">⚡ Shock Events</span>
+              <label class="toggle">
+                <input type="checkbox" id="shock-toggle" />
+                <span class="toggle__track toggle__track--shock"></span>
+              </label>
+            </div>
+            <div id="shock-config" style="display:none">
+              <p class="control-block__hint">Simulate a sudden crisis mid-projection and see how your policies cope.</p>
+              <div class="shock-types" id="shock-types">
+                <!-- populated by JS from /api/shocks -->
+              </div>
+              <div class="shock-year-config" id="shock-year-config">
+                <div class="shock-year-head">
+                  <span class="shock-year-label">Strikes at year</span>
+                  <span class="shock-year-val" id="shock-year-display">3</span>
+                </div>
+                <input type="range" id="shock-year-range" min="1" max="49" value="3" class="slider slider--shock" />
+              </div>
+            </div>
+          </section>
+
+          <!-- Domain Search + Sliders -->
+          <section class="control-block">
+            <span class="control-block__title">Policy Domains</span>
+            <div class="domain-search-wrap">
+              <svg class="domain-search__icon" viewBox="0 0 20 20" fill="none">
+                <circle cx="8.5" cy="8.5" r="5.5" stroke="currentColor" stroke-width="1.5"/>
+                <path d="M13 13l3 3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+              </svg>
+              <input type="text" id="domain-search" class="domain-search" placeholder="Search domains…" autocomplete="off" />
+            </div>
+            <div class="sliders" id="sliders-list">
+              {% for key, d in domains.items() %}
+              <div class="slider-row" data-domain="{{ key }}" data-label="{{ d.label|lower }}">
+                <div class="slider-row__top">
+                  <div class="slider-row__label">
+                    <span class="slider-row__title">{{ d.label }}</span>
+                    <span class="slider-row__hint">{{ d.hint }}</span>
+                  </div>
+                  <span class="slider-row__value" id="{{ key }}-value">50</span>
+                </div>
+                <input type="range" min="0" max="100" value="50" id="{{ key }}" class="slider" />
+              </div>
+              {% endfor %}
+            </div>
+          </section>
+
+          <!-- Presets -->
+          <section class="control-block">
+            <span class="control-block__title">Scenario Presets</span>
+            <div class="presets">
+              <button class="preset" data-preset="status_quo"    type="button">Status Quo</button>
+              <button class="preset" data-preset="green_push"    type="button">Green Push</button>
+              <button class="preset" data-preset="human_capital" type="button">Human Capital</button>
+              <button class="preset" data-preset="industrial"    type="button">Industrial Drive</button>
+              <button class="preset" data-preset="resilience"    type="button">Resilience First</button>
+              <button class="preset" data-preset="all_in"        type="button">All In</button>
+              <button class="preset preset--ghost" data-preset="reset"     type="button">Reset</button>
+              <button class="preset preset--ghost" data-preset="randomize" type="button">Randomize</button>
+            </div>
+          </section>
+
+        </div>
+      </aside>
+
+      <!-- =========== MAIN =========== -->
+      <main class="main">
+
+        <!-- Header -->
+        <header class="main__head">
+          <div>
+            <div class="eyebrow">Live Simulation</div>
+            <h1 class="title">
+              Forecasting
+              <span class="title__hl"><span id="country-display">the world</span></span>
+              over the next
+              <span class="title__hl2"><span id="horizon-display">5</span> years</span>
+            </h1>
+            <p class="subtitle">
+              Ten interlinked policy domains, country-specific baselines, cross-domain synergies,
+              and now shock event stress-testing. Drag sliders to explore real trade-offs.
+            </p>
+          </div>
+          <div class="overall">
+            <div class="overall__label">Composite Outlook</div>
+            <div class="overall__ring">
+              <svg viewBox="0 0 120 120">
+                <circle cx="60" cy="60" r="52" class="overall__ring-track" />
+                <circle cx="60" cy="60" r="52" class="overall__ring-fill" id="overall-arc" />
+              </svg>
+              <div class="overall__center">
+                <span class="overall__value" id="overall-score">—</span>
+                <span class="overall__unit">/ 100</span>
+              </div>
+            </div>
+            <div class="overall__years"><span id="overall-window">2026 — 2031</span></div>
+          </div>
+        </header>
+
+        <!-- Shock Banner -->
+        <div class="shock-banner" id="shock-banner" style="display:none">
+          <div class="shock-banner__icon" id="shock-banner-icon">⚡</div>
+          <div class="shock-banner__body">
+            <div class="shock-banner__label">Shock Event Active</div>
+            <div class="shock-banner__name" id="shock-banner-name">—</div>
+            <div class="shock-banner__desc" id="shock-banner-desc">—</div>
+          </div>
+          <div class="shock-banner__meta">
+            <div class="shock-banner__year" id="shock-banner-year">—</div>
+            <div class="shock-banner__recovery" id="shock-banner-recovery">—</div>
+            <div class="shock-banner__pct" id="shock-banner-pct">—</div>
+          </div>
+          <ul class="shock-hits" id="shock-hits"></ul>
+        </div>
+
+        <!-- Warnings -->
+        <div class="warnings-wrap" id="warnings-wrap" style="display:none">
+          <div class="warnings-head">
+            <span class="warnings-icon">⚠</span>
+            <strong>Policy Risk Alerts</strong>
+            <span class="warnings-count" id="warnings-count">0</span>
+            <button class="warnings-toggle" id="warnings-toggle" type="button">Hide</button>
+          </div>
+          <ul class="warnings-list" id="warnings-list"></ul>
+        </div>
+
+        <!-- Metric cards -->
+        <section class="metrics-grid" id="metrics-grid"></section>
+
+        <!-- Chart -->
+        <section class="card chart-card">
+          <header class="card__head">
+            <div>
+              <div class="eyebrow eyebrow--small">Projection</div>
+              <h2 id="chart-title">Trajectory across the horizon</h2>
+              <p class="card__hint" id="chart-hint">Normalized 0–100 outlook score (higher = better).</p>
+            </div>
+            <div class="chart-toolbar">
+              <button class="chip is-active" data-axis="score" type="button">Outlook Score</button>
+              <button class="chip" data-axis="raw" type="button">Raw Values</button>
+              <button class="chip chip--save" id="save-scenario-btn" type="button">⊕ Save Scenario</button>
+            </div>
+          </header>
+          <div class="chart-wrap"><canvas id="chart"></canvas></div>
+          <footer class="legend" id="legend"></footer>
+        </section>
+
+        <!-- Scenario Comparison -->
+        <section class="card compare-card" id="compare-card" style="display:none">
+          <header class="card__head card__head--row">
+            <div>
+              <div class="eyebrow eyebrow--small">Scenario Comparison</div>
+              <h2>Side-by-side policy analysis</h2>
+              <p class="card__hint">Save up to 3 scenarios. Click × to remove one.</p>
+            </div>
+            <button class="chip" id="clear-scenarios-btn" type="button">Clear All</button>
+          </header>
+          <div class="compare-table-wrap">
+            <table class="compare-table" id="compare-table"></table>
+          </div>
+        </section>
+
+        <!-- AI Policy Advisor -->
+        <section class="card advisor-card">
+          <header class="card__head card__head--row">
+            <div>
+              <div class="eyebrow eyebrow--small">AI Policy Advisor</div>
+              <h2>Suggest optimal policy mix</h2>
+              <p class="card__hint">Rule-based analysis of the current configuration with actionable recommendations.</p>
+            </div>
+            <button class="advisor-btn" id="advisor-btn" type="button">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+                <path d="M12 2L15 9H22L16.5 13.5L18.5 21L12 16.5L5.5 21L7.5 13.5L2 9H9L12 2Z" fill="currentColor"/>
+              </svg>
+              Analyse
+            </button>
+          </header>
+          <div class="advisor-output" id="advisor-output">
+            <p class="advisor-placeholder">Press Analyse to get tailored policy recommendations.</p>
+          </div>
+        </section>
+
+        <!-- Impact Stories -->
+        <section class="card stories-card" id="stories-card" style="display:none">
+          <header class="card__head">
+            <div class="eyebrow eyebrow--small">Impact Stories</div>
+            <h2>What these numbers mean for people</h2>
+            <p class="card__hint">Human narratives generated from the projected metric changes.</p>
+          </header>
+          <ul class="stories-list" id="stories-list"></ul>
+        </section>
+
+        <!-- Synergies -->
+        <section class="card synergy-card">
+          <header class="card__head card__head--row">
+            <div>
+              <div class="eyebrow eyebrow--small">Cross-Domain Synergies</div>
+              <h2>Where investments compound</h2>
+              <p class="card__hint">Funding complementary domains together creates multiplier effects.</p>
+            </div>
+          </header>
+          <ul class="synergies" id="synergies">
+            <li class="synergies__empty">Increase complementary domain pairs to activate synergies.</li>
+          </ul>
+        </section>
+
+      </main>
+    </div>
+
+    <!-- =========== CHATBOT =========== -->
+    <div class="chatbot" id="chatbot">
+      <button class="chatbot__trigger" id="chatbot-trigger" type="button" aria-label="Open Policy Assistant">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"
+                stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+        </svg>
+        <span>Ask anything</span>
+      </button>
+      <div class="chatbot__panel" id="chatbot-panel">
+        <div class="chatbot__header">
+          <span class="chatbot__title">Policy Assistant</span>
+          <button class="chatbot__close" id="chatbot-close" type="button">✕</button>
+        </div>
+        <div class="chatbot__messages" id="chatbot-messages">
+          <div class="chat-msg chat-msg--bot">
+            Hello! Ask me about any domain, metric, shock event, synergy, or how to improve a specific outcome.
+          </div>
+        </div>
+        <div class="chatbot__input-row">
+          <input type="text" id="chatbot-input" class="chatbot__input" placeholder="e.g. What does a pandemic do?" />
+          <button class="chatbot__send" id="chatbot-send" type="button">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
+              <path d="M22 2L11 13M22 2L15 22L11 13L2 9L22 2Z"
+                    stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <script src="{{ url_for('static', filename='script.js') }}"></script>
+  </body>
+</html>
